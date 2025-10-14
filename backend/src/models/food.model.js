@@ -1,89 +1,84 @@
-const mongoose = require('mongoose');
+const { DataTypes } = require('sequelize');
+const { sequelize } = require('../db/db');
 
-const commentSchema = new mongoose.Schema({
-    text: {
-        type: String,
-        required: true
+const Food = sequelize.define('Food', {
+    id: {
+        type: DataTypes.UUID,
+        defaultValue: DataTypes.UUIDV4,
+        primaryKey: true
     },
-    user: {
-        type: String,
-        required: true
-    },
-    timestamp: {
-        type: Date,
-        default: Date.now
-    }
-});
-
-const foodSchema = new mongoose.Schema({
     foodname: {
-        type: String,
-        required: true,
+        type: DataTypes.STRING,
+        allowNull: false
     },
     video: {
-        type: String,
-        required: false,
+        type: DataTypes.TEXT,
+        allowNull: true
     },
     image: {
-        type: String,
+        type: DataTypes.TEXT,
+        allowNull: true
     },
     thumbnail: {
-        type: String,
+        type: DataTypes.TEXT,
+        allowNull: true
     },
     description: {
-        type: String,
+        type: DataTypes.TEXT,
+        allowNull: true
     },
     price: {
-        type: Number,
-        default: 0
+        type: DataTypes.DECIMAL(10, 2),
+        defaultValue: 0
     },
     ingredients: {
-        type: String,
+        type: DataTypes.TEXT,
+        allowNull: true
     },
     category: {
-        type: String,
-        default: 'Food'
+        type: DataTypes.STRING,
+        defaultValue: 'Food'
     },
     likes: {
-        type: Number,
-        default: 0
-    },
-    comments: [commentSchema],
-    foodPartner: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: "FoodPartner",
+        type: DataTypes.INTEGER,
+        defaultValue: 0
     },
     isAvailable: {
-        type: Boolean,
-        default: true
+        type: DataTypes.BOOLEAN,
+        defaultValue: true
     },
     isReel: {
-        type: Boolean,
-        default: false
+        type: DataTypes.BOOLEAN,
+        defaultValue: false
     },
+    // Comments as JSONB array for flexibility
+    comments: {
+        type: DataTypes.JSONB,
+        defaultValue: []
+    },
+    // Reel data as JSONB for flexibility
     reelData: {
-        duration: {
-            type: Number,
-            default: 0
-        },
-        views: {
-            type: Number,
-            default: 0
-        },
-        shares: {
-            type: Number,
-            default: 0
-        },
-        hashtags: [{
-            type: String
-        }],
-        location: {
-            type: String
+        type: DataTypes.JSONB,
+        defaultValue: {
+            duration: 0,
+            views: 0,
+            shares: 0,
+            hashtags: [],
+            location: ''
+        }
+    },
+    // Foreign key for food partner
+    foodPartnerId: {
+        type: DataTypes.UUID,
+        allowNull: false,
+        references: {
+            model: 'food_partners',
+            key: 'id'
         }
     }
 }, {
+    tableName: 'foods',
     timestamps: true
 });
 
-const food = mongoose.model('Food', foodSchema);
-module.exports = food;
+module.exports = Food;

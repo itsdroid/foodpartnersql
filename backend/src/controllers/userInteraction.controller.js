@@ -1,6 +1,5 @@
 const Food = require('../models/food.model');
 const User = require('../models/user.model');
-const mongoose = require('mongoose');
 
 // Like/Unlike a food item or reel
 async function toggleLike(req, res) {
@@ -12,41 +11,37 @@ async function toggleLike(req, res) {
             return res.status(401).json({ message: "User authentication required" });
         }
 
-        const foodItem = await Food.findById(foodId);
+        const foodItem = await Food.findByPk(foodId);
         if (!foodItem) {
             return res.status(404).json({ message: "Food item not found" });
         }
 
         // Check if user already liked this item
-        const user = await User.findById(userId);
+        const user = await User.findByPk(userId);
         if (!user) {
             return res.status(404).json({ message: "User not found" });
         }
 
-        // Initialize likedItems array if it doesn't exist
-        if (!user.likedItems) {
-            user.likedItems = [];
-        }
-
-        const isLiked = user.likedItems.includes(foodId);
+        const isLiked = (user.likedItems || []).includes(foodId);
 
         if (isLiked) {
             // Unlike
-            user.likedItems = user.likedItems.filter(id => id.toString() !== foodId);
-            foodItem.likes = Math.max(0, foodItem.likes - 1);
+            const updatedLikedItems = (user.likedItems || []).filter(id => id !== foodId);
+            await user.update({ likedItems: updatedLikedItems });
+            await foodItem.update({ likes: Math.max(0, (foodItem.likes || 0) - 1) });
         } else {
             // Like
-            user.likedItems.push(foodId);
-            foodItem.likes = (foodItem.likes || 0) + 1;
+            const updatedLikedItems = [...(user.likedItems || []), foodId];
+            await user.update({ likedItems: updatedLikedItems });
+            await foodItem.update({ likes: (foodItem.likes || 0) + 1 });
         }
 
-        await user.save();
-        await foodItem.save();
+        const updatedFoodItem = await Food.findByPk(foodId);
 
         res.status(200).json({
             message: isLiked ? "Unliked successfully" : "Liked successfully",
             isLiked: !isLiked,
-            totalLikes: foodItem.likes
+            totalLikes: updatedFoodItem.likes
         });
     } catch (error) {
         console.error('Error toggling like:', error);
@@ -69,12 +64,12 @@ async function addComment(req, res) {
             return res.status(400).json({ message: "Comment text is required" });
         }
 
-        const foodItem = await Food.findById(foodId);
+        const foodItem = await Food.findByPk(foodId);
         if (!foodItem) {
             return res.status(404).json({ message: "Food item not found" });
         }
 
-        const user = await User.findById(userId);
+        const user = await User.findByPk(userId);
         if (!user) {
             return res.status(404).json({ message: "User not found" });
         }
@@ -91,13 +86,14 @@ async function addComment(req, res) {
             timestamp: new Date()
         };
 
-        foodItem.comments.push(newComment);
-        await foodItem.save();
+        // Update comments array
+        const updatedComments = [...(foodItem.comments || []), newComment];
+        await foodItem.update({ comments: updatedComments });
 
         res.status(201).json({
             message: "Comment added successfully",
             comment: newComment,
-            totalComments: foodItem.comments.length
+            totalComments: updatedComments.length
         });
     } catch (error) {
         console.error('Error adding comment:', error);
@@ -111,7 +107,9 @@ async function getComments(req, res) {
         const { foodId } = req.params;
         const { limit = 20, page = 1 } = req.query;
 
-        const foodItem = await Food.findById(foodId).select('comments');
+        const foodItem = await Food.findByPk(foodId, {
+            attributes: ['comments']
+        });
         if (!foodItem) {
             return res.status(404).json({ message: "Food item not found" });
         }
@@ -147,32 +145,27 @@ async function toggleSave(req, res) {
             return res.status(401).json({ message: "User authentication required" });
         }
 
-        const foodItem = await Food.findById(foodId);
+        const foodItem = await Food.findByPk(foodId);
         if (!foodItem) {
             return res.status(404).json({ message: "Food item not found" });
         }
 
-        const user = await User.findById(userId);
+        const user = await User.findByPk(userId);
         if (!user) {
             return res.status(404).json({ message: "User not found" });
         }
 
-        // Initialize savedItems array if it doesn't exist
-        if (!user.savedItems) {
-            user.savedItems = [];
-        }
-
-        const isSaved = user.savedItems.includes(foodId);
+        const isSaved = (user.savedItems || []).includes(foodId);
 
         if (isSaved) {
             // Unsave
-            user.savedItems = user.savedItems.filter(id => id.toString() !== foodId);
+            const updatedSavedItems = (user.savedItems || []).filter(id => id !== foodId);
+            await user.update({ savedItems: updatedSavedItems });
         } else {
             // Save
-            user.savedItems.push(foodId);
+            const updatedSavedItems = [...(user.savedItems || []), foodId];
+            await user.update({ savedItems: updatedSavedItems });
         }
-
-        await user.save();
 
         res.status(200).json({
             message: isSaved ? "Unsaved successfully" : "Saved successfully",
@@ -193,20 +186,42 @@ async function getUserInteractions(req, res) {
             return res.status(401).json({ message: "User authentication required" });
         }
 
-        const user = await User.findById(userId).select('likedItems savedItems');
+        const user = await User.findByPk(userId, {
+            attributes: ['likedItems', 'savedItems']
+        });
         if (!user) {
             return res.status(404).json({ message: "User not found" });
         }
 
         // Get liked items details
-        const likedItems = await Food.find({ _id: { $in: user.likedItems || [] } })
-            .populate('foodPartner', 'name contactName restaurant')
-            .select('foodname description price video thumbnail category isReel likes comments');
+        const likedItems = await Food.findAll({
+            where: {
+                id: {
+                    [require('sequelize').Op.in]: user.likedItems || []
+                }
+            },
+            include: [{
+                model: require('../models/foodPartner.model'),
+                as: 'foodPartner',
+                attributes: ['name', 'contactName', 'restaurant']
+            }],
+            attributes: ['id', 'foodname', 'description', 'price', 'video', 'thumbnail', 'category', 'isReel', 'likes', 'comments']
+        });
 
         // Get saved items details
-        const savedItems = await Food.find({ _id: { $in: user.savedItems || [] } })
-            .populate('foodPartner', 'name contactName restaurant')
-            .select('foodname description price video thumbnail category isReel likes comments');
+        const savedItems = await Food.findAll({
+            where: {
+                id: {
+                    [require('sequelize').Op.in]: user.savedItems || []
+                }
+            },
+            include: [{
+                model: require('../models/foodPartner.model'),
+                as: 'foodPartner',
+                attributes: ['name', 'contactName', 'restaurant']
+            }],
+            attributes: ['id', 'foodname', 'description', 'price', 'video', 'thumbnail', 'category', 'isReel', 'likes', 'comments']
+        });
 
         res.status(200).json({
             message: "User interactions fetched successfully",
@@ -228,24 +243,26 @@ async function shareItem(req, res) {
     try {
         const { foodId } = req.params;
 
-        const foodItem = await Food.findById(foodId);
+        const foodItem = await Food.findByPk(foodId);
         if (!foodItem) {
             return res.status(404).json({ message: "Food item not found" });
         }
 
         // Increment share count
         if (foodItem.isReel && foodItem.reelData) {
-            foodItem.reelData.shares = (foodItem.reelData.shares || 0) + 1;
+            const updatedReelData = { ...foodItem.reelData };
+            updatedReelData.shares = (updatedReelData.shares || 0) + 1;
+            await foodItem.update({ reelData: updatedReelData });
         } else {
             // For regular food items, we can add a share count field
-            foodItem.shares = (foodItem.shares || 0) + 1;
+            await foodItem.update({ shares: (foodItem.shares || 0) + 1 });
         }
 
-        await foodItem.save();
+        const updatedFoodItem = await Food.findByPk(foodId);
 
         res.status(200).json({
             message: "Item shared successfully",
-            totalShares: foodItem.isReel ? foodItem.reelData.shares : foodItem.shares
+            totalShares: updatedFoodItem.isReel ? updatedFoodItem.reelData.shares : updatedFoodItem.shares
         });
     } catch (error) {
         console.error('Error sharing item:', error);

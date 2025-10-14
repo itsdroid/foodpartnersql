@@ -65,7 +65,7 @@ async function createFood(req, res) {
             thumbnail: thumbnailUrl,
             isAvailable: isAvailable === 'true' || isAvailable === true,
             isReel: isReel === 'true' || isReel === true,
-            foodPartner: foodPartnerId,
+            foodPartnerId: foodPartnerId,
         };
 
         // Add reel data if it's a reel
@@ -79,9 +79,7 @@ async function createFood(req, res) {
             };
         }
 
-        const foodItem = new FoodModel(foodItemData);
-
-        await foodItem.save();
+        const foodItem = await FoodModel.create(foodItemData);
 
         res.status(201).json({
             message: "Food item created successfully",
@@ -96,9 +94,14 @@ async function createFood(req, res) {
 
 async function getFoodItems(req, res) {
     try {
-        const foodItems = await FoodModel.find({})
-            .populate('foodPartner', 'name contactName')
-            .sort({ createdAt: -1 });
+        const foodItems = await FoodModel.findAll({
+            include: [{
+                model: require('../models/foodPartner.model'),
+                as: 'foodPartner',
+                attributes: ['name', 'contactName']
+            }],
+            order: [['createdAt', 'DESC']]
+        });
 
         res.status(200).json({
             message: "Food items fetched successfully!",
@@ -113,9 +116,14 @@ async function getFoodItems(req, res) {
 // Get all videos for the video feed
 async function getVideos(req, res) {
     try {
-        const videos = await FoodModel.find({})
-            .populate('foodPartner', 'name contactName')
-            .sort({ createdAt: -1 });
+        const videos = await FoodModel.findAll({
+            include: [{
+                model: require('../models/foodPartner.model'),
+                as: 'foodPartner',
+                attributes: ['name', 'contactName']
+            }],
+            order: [['createdAt', 'DESC']]
+        });
 
         // If no videos in database, return mock data for testing
         if (videos.length === 0) {
@@ -171,7 +179,7 @@ async function getVideos(req, res) {
 
         // Transform the data to match frontend expectations
         const transformedVideos = videos.map(video => ({
-            id: video._id,
+            id: video.id,
             title: video.foodname,
             restaurant: video.foodPartner?.name || 'Unknown Restaurant',
             likes: video.likes || 0,
@@ -212,7 +220,7 @@ async function addComment(req, res) {
             });
         }
 
-        const video = await FoodModel.findById(videoId);
+        const video = await FoodModel.findByPk(videoId);
         if (!video) {
             return res.status(404).json({ message: 'Video not found' });
         }
@@ -228,8 +236,9 @@ async function addComment(req, res) {
             timestamp: new Date()
         };
 
-        video.comments.push(comment);
-        await video.save();
+        // Update comments array
+        const updatedComments = [...(video.comments || []), comment];
+        await video.update({ comments: updatedComments });
 
         res.status(201).json({
             message: 'Comment added successfully',
@@ -246,17 +255,17 @@ async function deleteFood(req, res) {
     try {
         const { foodId } = req.params;
 
-        const foodItem = await FoodModel.findById(foodId);
+        const foodItem = await FoodModel.findByPk(foodId);
         if (!foodItem) {
             return res.status(404).json({ message: 'Food item not found' });
         }
 
         // Check if the food item belongs to the authenticated food partner
-        if (foodItem.foodPartner.toString() !== req.foodPartner.id) {
+        if (foodItem.foodPartnerId !== req.foodPartner.id) {
             return res.status(403).json({ message: 'Not authorized to delete this food item' });
         }
 
-        await FoodModel.findByIdAndDelete(foodId);
+        await FoodModel.destroy({ where: { id: foodId } });
 
         res.status(200).json({
             message: 'Food item deleted successfully'
@@ -300,7 +309,7 @@ async function addFoodReel(req, res) {
         const parsedPrice = parseFloat(price);
         const validPrice = isNaN(parsedPrice) ? 0 : parsedPrice;
 
-        const foodReel = new FoodModel({
+        const foodReel = await FoodModel.create({
             foodname,
             description,
             price: validPrice,
@@ -310,7 +319,7 @@ async function addFoodReel(req, res) {
             thumbnail: thumbnailUrl,
             isAvailable: true,
             isReel: true,
-            foodPartner: foodPartnerId,
+            foodPartnerId: foodPartnerId,
             reelData: {
                 duration: 0, // You can calculate this from video metadata
                 views: 0,
@@ -319,8 +328,6 @@ async function addFoodReel(req, res) {
                 location: location || ''
             }
         });
-
-        await foodReel.save();
 
         res.status(201).json({
             message: "Food reel created successfully",
@@ -341,16 +348,18 @@ async function searchFood(req, res) {
 
         // Text search
         if (query) {
-            searchCriteria.$or = [
-                { foodname: { $regex: query, $options: 'i' } },
-                { description: { $regex: query, $options: 'i' } },
-                { ingredients: { $regex: query, $options: 'i' } }
-            ];
+            searchCriteria = {
+                [require('sequelize').Op.or]: [
+                    { foodname: { [require('sequelize').Op.iLike]: `%${query}%` } },
+                    { description: { [require('sequelize').Op.iLike]: `%${query}%` } },
+                    { ingredients: { [require('sequelize').Op.iLike]: `%${query}%` } }
+                ]
+            };
         }
 
         // Category filter
         if (category) {
-            searchCriteria.category = { $regex: category, $options: 'i' };
+            searchCriteria.category = { [require('sequelize').Op.iLike]: `%${category}%` };
         }
 
         // Type filter (food item or reel)
@@ -360,9 +369,15 @@ async function searchFood(req, res) {
             searchCriteria.isReel = false;
         }
 
-        const results = await FoodModel.find(searchCriteria)
-            .populate('foodPartner', 'name contactName restaurant')
-            .sort({ createdAt: -1 });
+        const results = await FoodModel.findAll({
+            where: searchCriteria,
+            include: [{
+                model: require('../models/foodPartner.model'),
+                as: 'foodPartner',
+                attributes: ['name', 'contactName', 'restaurant']
+            }],
+            order: [['createdAt', 'DESC']]
+        });
 
         res.status(200).json({
             message: "Search completed successfully",
@@ -383,18 +398,24 @@ async function getExploreFood(req, res) {
         let searchCriteria = { isAvailable: true };
 
         if (category && category !== 'All') {
-            searchCriteria.category = { $regex: category, $options: 'i' };
+            searchCriteria.category = { [require('sequelize').Op.iLike]: `%${category}%` };
         }
 
         const skip = (page - 1) * limit;
 
-        const foodItems = await FoodModel.find(searchCriteria)
-            .populate('foodPartner', 'name contactName restaurant')
-            .sort({ createdAt: -1 })
-            .skip(skip)
-            .limit(parseInt(limit));
+        const foodItems = await FoodModel.findAll({
+            where: searchCriteria,
+            include: [{
+                model: require('../models/foodPartner.model'),
+                as: 'foodPartner',
+                attributes: ['name', 'contactName', 'restaurant']
+            }],
+            order: [['createdAt', 'DESC']],
+            offset: skip,
+            limit: parseInt(limit)
+        });
 
-        const total = await FoodModel.countDocuments(searchCriteria);
+        const total = await FoodModel.count({ where: searchCriteria });
 
         res.status(200).json({
             message: "Explore food items fetched successfully",
@@ -419,17 +440,23 @@ async function getReels(req, res) {
 
         const skip = (page - 1) * limit;
 
-        const reels = await FoodModel.find({ isReel: true })
-            .populate('foodPartner', 'name contactName restaurant')
-            .sort({ createdAt: -1 })
-            .skip(skip)
-            .limit(parseInt(limit));
+        const reels = await FoodModel.findAll({
+            where: { isReel: true },
+            include: [{
+                model: require('../models/foodPartner.model'),
+                as: 'foodPartner',
+                attributes: ['name', 'contactName', 'restaurant']
+            }],
+            order: [['createdAt', 'DESC']],
+            offset: skip,
+            limit: parseInt(limit)
+        });
 
-        const total = await FoodModel.countDocuments({ isReel: true });
+        const total = await FoodModel.count({ where: { isReel: true } });
 
         // Transform the data to match frontend expectations
         const transformedReels = reels.map(reel => ({
-            id: reel._id,
+            id: reel.id,
             title: reel.foodname,
             restaurant: reel.foodPartner?.restaurant?.name || reel.foodPartner?.name || 'Unknown Restaurant',
             likes: reel.likes || 0,

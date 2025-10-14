@@ -1,40 +1,41 @@
-const mongoose = require('mongoose');
+const { DataTypes } = require('sequelize');
+const { sequelize } = require('../db/db');
 
-const userSchema = new mongoose.Schema(
-    {
-        name: {
-            type: String,
-            required: true,
-        },
-        email: {
-            type: String,
-            required: true,
-        },
-        password: {
-            type: String,
-        },
-        likedItems: [{
-            type: mongoose.Schema.Types.ObjectId,
-            ref: 'Food'
-        }],
-        savedItems: [{
-            type: mongoose.Schema.Types.ObjectId,
-            ref: 'Food'
-        }],
-        cart: [{
-            foodItem: {
-                type: mongoose.Schema.Types.ObjectId,
-                ref: 'Food'
-            },
-            quantity: {
-                type: Number,
-                default: 1
-            }
-        }]
+const User = sequelize.define('User', {
+    id: {
+        type: DataTypes.UUID,
+        defaultValue: DataTypes.UUIDV4,
+        primaryKey: true
     },
-    {
-        timestamps: true
+    name: {
+        type: DataTypes.STRING,
+        allowNull: false
+    },
+    email: {
+        type: DataTypes.STRING,
+        allowNull: false,
+        unique: true
+    },
+    password: {
+        type: DataTypes.STRING,
+        allowNull: true
+    },
+    // User interactions as JSONB arrays for flexibility
+    likedItems: {
+        type: DataTypes.JSONB,
+        defaultValue: []
+    },
+    savedItems: {
+        type: DataTypes.JSONB,
+        defaultValue: []
+    },
+    cart: {
+        type: DataTypes.JSONB,
+        defaultValue: []
     }
-)
+}, {
+    tableName: 'users',
+    timestamps: true
+});
 
-module.exports = mongoose.model('User', userSchema);
+module.exports = User;

@@ -1,7 +1,7 @@
 const express = require('express');
 const app = express();
 const cors = require('cors');
-const connectDB = require('./db/db');
+const { connectDB } = require('./db/db');
 const authRoutes = require('./routes/auth.routes');
 const cookieParser = require('cookie-parser');
 const { authMiddleware, authFoodPartnerMiddleware } = require('./middleware/authMiddleware');
@@ -9,6 +9,9 @@ const User = require('./models/user.model');
 const foodRouter = require('./routes/food.routes');
 const analyticsRouter = require('./routes/analytics.routes');
 const userInteractionRouter = require('./routes/userInteraction.routes');
+
+// Import all models to establish relationships
+require('./models/index');
 
 
 connectDB();
@@ -54,7 +57,7 @@ app.get('/test-partner-auth', authFoodPartnerMiddleware, (req, res) => {
     res.json({
         message: "Partner auth test successful",
         partner: {
-            id: req.foodPartner._id,
+            id: req.foodPartner.id,
             name: req.foodPartner.name,
             email: req.foodPartner.email
         }
@@ -62,7 +65,9 @@ app.get('/test-partner-auth', authFoodPartnerMiddleware, (req, res) => {
 })
 
 app.get('/profile', authMiddleware, async (req, res) => {
-    const user = await User.findById(req.user.id).select("-password");
+    const user = await User.findByPk(req.user.id, {
+        attributes: { exclude: ['password'] }
+    });
     console.log(req.user);
     res.send(`welcome ${user.name}`);
 })

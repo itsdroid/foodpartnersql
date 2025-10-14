@@ -12,24 +12,22 @@ const JWT_KEY = process.env.JWT_KEY || 'fallback_jwt_secret_key_for_development'
 async function registerUser(req, res) {
     try {
         const { name, email, password } = req.body;
-        const isAlreadyExists = await User.findOne({ email });
+        const isAlreadyExists = await User.findOne({ where: { email } });
 
         if (isAlreadyExists) {
             return res.status(400).json({ message: "User already exists. Please login instead." });
         }
 
         const hashedPassword = await bcrypt.hash(password, 10);
-        const user = new User({
+        const user = await User.create({
             name,
             email,
             password: hashedPassword
-        })
-
-        await user.save();
+        });
         res.status(201).json({
             message: "User registered successfully",
             user: {
-                id: user._id,
+                id: user.id,
                 name: user.name,
                 email: user.email
             }
@@ -37,6 +35,27 @@ async function registerUser(req, res) {
     }
     catch (err) {
         console.error('Registration error:', err);
+
+        // Handle validation errors specifically
+        if (err.name === 'SequelizeValidationError') {
+            const validationErrors = err.errors.map(error => ({
+                field: error.path,
+                message: error.message
+            }));
+
+            return res.status(400).json({
+                message: "Validation failed. Please check your input.",
+                errors: validationErrors
+            });
+        }
+
+        // Handle unique constraint errors
+        if (err.name === 'SequelizeUniqueConstraintError') {
+            return res.status(400).json({
+                message: "Email already exists. Please use a different email address."
+            });
+        }
+
         res.status(500).json({ message: "Registration failed. Please try again." });
     }
 }
@@ -48,7 +67,7 @@ async function loginUser(req, res) {
     try {
         const { email, password } = req.body;
 
-        const user = await User.findOne({ email });
+        const user = await User.findOne({ where: { email } });
 
         if (!user) {
             return res.status(400).json({ message: "User not found. Please register first." });
@@ -60,7 +79,7 @@ async function loginUser(req, res) {
             return res.status(400).json({ message: "Invalid password" });
         }
 
-        const token = jwt.sign({ id: user._id }, JWT_KEY);
+        const token = jwt.sign({ id: user.id }, JWT_KEY);
 
         res.cookie("token", token, {
             httpOnly: true, // prevents access from JS (protects from XSS)
@@ -71,7 +90,7 @@ async function loginUser(req, res) {
         res.status(200).json({
             message: `Welcome back, ${user.name}!`,
             user: {
-                id: user._id,
+                id: user.id,
                 name: user.name,
                 email: user.email,
             },
@@ -89,7 +108,7 @@ async function loginUser(req, res) {
 async function registerFoodPartner(req, res) {
     try {
         const { name, email, password, contactName, phone, address } = req.body;
-        const isAlreadyExistsFoodPartner = await FoodPartner.findOne({ email });
+        const isAlreadyExistsFoodPartner = await FoodPartner.findOne({ where: { email } });
 
         if (isAlreadyExistsFoodPartner) {
             return res.status(400).json({ message: "FoodPartner already exists. Please login instead." });
@@ -100,7 +119,7 @@ async function registerFoodPartner(req, res) {
         // Generate unique partner token
         const partnerToken = crypto.randomBytes(16).toString('hex');
 
-        const foodPartner = new FoodPartner({
+        const foodPartner = await FoodPartner.create({
             name,
             contactName,
             phone,
@@ -108,13 +127,11 @@ async function registerFoodPartner(req, res) {
             email,
             password: hashedPassword,
             partnerToken: partnerToken
-        })
-
-        await foodPartner.save();
+        });
         res.status(201).json({
             message: "Food partner registered successfully",
             foodPartner: {
-                id: foodPartner._id,
+                id: foodPartner.id,
                 name: foodPartner.name,
                 email: foodPartner.email,
                 partnerToken: foodPartner.partnerToken
@@ -123,6 +140,27 @@ async function registerFoodPartner(req, res) {
     }
     catch (err) {
         console.error('Partner registration error:', err);
+
+        // Handle validation errors specifically
+        if (err.name === 'SequelizeValidationError') {
+            const validationErrors = err.errors.map(error => ({
+                field: error.path,
+                message: error.message
+            }));
+
+            return res.status(400).json({
+                message: "Validation failed. Please check your input.",
+                errors: validationErrors
+            });
+        }
+
+        // Handle unique constraint errors
+        if (err.name === 'SequelizeUniqueConstraintError') {
+            return res.status(400).json({
+                message: "Email already exists. Please use a different email address."
+            });
+        }
+
         res.status(500).json({ message: "Registration failed. Please try again." });
     }
 }
@@ -136,7 +174,7 @@ async function loginFoodPartner(req, res) {
         console.log('loginFoodPartner called with:', req.body);
         const { email, password } = req.body;
 
-        const foodPartner = await FoodPartner.findOne({ email });
+        const foodPartner = await FoodPartner.findOne({ where: { email } });
         console.log('Food partner found:', !!foodPartner);
 
         if (!foodPartner) {
@@ -151,7 +189,7 @@ async function loginFoodPartner(req, res) {
         }
 
         console.log('JWT_KEY:', JWT_KEY ? 'exists' : 'missing');
-        const token = jwt.sign({ id: foodPartner._id }, JWT_KEY);
+        const token = jwt.sign({ id: foodPartner.id }, JWT_KEY);
         console.log('Token generated:', token ? token.substring(0, 20) + '...' : 'none');
 
         res.cookie("token", token, {
@@ -163,7 +201,7 @@ async function loginFoodPartner(req, res) {
         res.status(200).json({
             message: `Welcome back, ${foodPartner.name}!`,
             foodPartner: {
-                id: foodPartner._id,
+                id: foodPartner.id,
                 name: foodPartner.name,
                 email: foodPartner.email,
             },
@@ -210,7 +248,7 @@ async function registerRestaurant(req, res) {
             return res.status(401).json({ message: "Food partner authentication required" });
         }
 
-        const foodPartner = await FoodPartner.findById(foodPartnerId);
+        const foodPartner = await FoodPartner.findByPk(foodPartnerId);
         if (!foodPartner) {
             return res.status(404).json({ message: "Food partner not found" });
         }
@@ -232,17 +270,17 @@ async function registerRestaurant(req, res) {
             }
         }
 
-        foodPartner.restaurant = {
-            name,
-            description,
-            cuisine,
-            location,
-            image: imageUrl,
-            isRegistered: true,
-            registrationDate: new Date()
-        };
-
-        await foodPartner.save();
+        await foodPartner.update({
+            restaurant: {
+                name,
+                description,
+                cuisine,
+                location,
+                image: imageUrl,
+                isRegistered: true,
+                registrationDate: new Date()
+            }
+        });
 
         res.status(201).json({
             message: "Restaurant registered successfully",
@@ -257,11 +295,15 @@ async function registerRestaurant(req, res) {
 // Public: list registered restaurants
 async function listRestaurants(req, res) {
     try {
-        const partners = await FoodPartner.find({ 'restaurant.isRegistered': true })
-            .select('name contactName restaurant');
+        const partners = await FoodPartner.findAll({
+            where: {
+                'restaurant.isRegistered': true
+            },
+            attributes: ['id', 'name', 'contactName', 'restaurant']
+        });
 
         const restaurants = partners.map(p => ({
-            id: p._id,
+            id: p.id,
             partnerName: p.name,
             contactName: p.contactName,
             name: p.restaurant?.name || '',
@@ -291,7 +333,9 @@ async function getPartnerProfile(req, res) {
             return res.status(401).json({ message: "Food partner authentication required" });
         }
 
-        const foodPartner = await FoodPartner.findById(foodPartnerId).select('-password');
+        const foodPartner = await FoodPartner.findByPk(foodPartnerId, {
+            attributes: { exclude: ['password'] }
+        });
         if (!foodPartner) {
             return res.status(404).json({ message: "Food partner not found" });
         }

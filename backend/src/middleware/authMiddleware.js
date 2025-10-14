@@ -1,5 +1,4 @@
 const jwt = require('jsonwebtoken');
-const { findById } = require('../models/user.model');
 require("dotenv").config();
 const JWT_KEY = process.env.JWT_KEY || 'fallback_jwt_secret_key_for_development';
 const User = require('../models/user.model');
@@ -24,7 +23,9 @@ async function authMiddleware(req, res, next) {
         const decoded = jwt.verify(token, JWT_KEY);
         console.log('authMiddleware - decoded:', decoded);
 
-        const user = await User.findById(decoded.id).select("-password");
+        const user = await User.findByPk(decoded.id, {
+            attributes: { exclude: ['password'] }
+        });
         console.log('authMiddleware - user found:', !!user);
 
         if (!user) {
@@ -60,7 +61,9 @@ async function authFoodPartnerMiddleware(req, res, next) {
         const decoded = jwt.verify(token, JWT_KEY);
         console.log('authFoodPartnerMiddleware - decoded:', decoded);
 
-        const foodPartner = await FoodPartner.findById(decoded.id).select("-password");
+        const foodPartner = await FoodPartner.findByPk(decoded.id, {
+            attributes: { exclude: ['password'] }
+        });
         console.log('authFoodPartnerMiddleware - foodPartner found:', !!foodPartner);
 
         if (!foodPartner) {
@@ -75,8 +78,5 @@ async function authFoodPartnerMiddleware(req, res, next) {
         return res.status(401).json({ message: "invalid or expired session" });
     }
 };
-
-
-
 
 module.exports = { authMiddleware, authFoodPartnerMiddleware };

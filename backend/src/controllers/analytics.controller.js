@@ -1,8 +1,9 @@
-const mongoose = require('mongoose');
+const { Op } = require('sequelize');
 const Order = require('../models/order.model');
 const Review = require('../models/review.model');
 const Food = require('../models/food.model');
 const Analytics = require('../models/analytics.model');
+const User = require('../models/user.model');
 
 // Get dashboard statistics for a food partner
 async function getDashboardStats(req, res) {
@@ -14,59 +15,65 @@ async function getDashboardStats(req, res) {
         }
 
         // Get total orders
-        const totalOrders = await Order.countDocuments({ foodPartner: foodPartnerId });
+        const totalOrders = await Order.count({
+            where: { foodPartnerId: foodPartnerId }
+        });
 
         // Get total revenue
-        const revenueResult = await Order.aggregate([
-            { $match: { foodPartner: new mongoose.Types.ObjectId(foodPartnerId) } },
-            { $group: { _id: null, total: { $sum: "$totalAmount" } } }
-        ]);
-        const totalRevenue = revenueResult.length > 0 ? revenueResult[0].total : 0;
+        const revenueResult = await Order.sum('totalAmount', {
+            where: { foodPartnerId: foodPartnerId }
+        });
+        const totalRevenue = revenueResult || 0;
 
         // Get average rating
-        const ratingResult = await Review.aggregate([
-            { $match: { foodPartner: new mongoose.Types.ObjectId(foodPartnerId) } },
-            { $group: { _id: null, average: { $avg: "$rating" } } }
-        ]);
-        const averageRating = ratingResult.length > 0 ? Math.round(ratingResult[0].average * 10) / 10 : 0;
+        const ratingResult = await Review.findOne({
+            where: { foodPartnerId: foodPartnerId },
+            attributes: [
+                [require('sequelize').fn('AVG', require('sequelize').col('rating')), 'average']
+            ],
+            raw: true
+        });
+        const averageRating = ratingResult ? Math.round(ratingResult.average * 10) / 10 : 0;
 
         // Get total food items
-        const totalFoods = await Food.countDocuments({ foodPartner: foodPartnerId });
+        const totalFoods = await Food.count({
+            where: { foodPartnerId: foodPartnerId }
+        });
 
         // Get recent orders
-        const recentOrders = await Order.find({ foodPartner: foodPartnerId })
-            .populate('user', 'name email')
-            .populate('items.foodItem', 'foodname')
-            .sort({ createdAt: -1 })
-            .limit(5);
-
-        // Get top performing food items
-        const topFoods = await Order.aggregate([
-            { $match: { foodPartner: new mongoose.Types.ObjectId(foodPartnerId) } },
-            { $unwind: "$items" },
-            { $group: { _id: "$items.foodItem", totalOrders: { $sum: "$items.quantity" } } },
-            { $lookup: { from: "foods", localField: "_id", foreignField: "_id", as: "foodItem" } },
-            { $unwind: "$foodItem" },
-            { $project: { foodname: "$foodItem.foodname", totalOrders: 1 } },
-            { $sort: { totalOrders: -1 } },
-            { $limit: 5 }
-        ]);
-
-        // Get monthly revenue for chart
-        const monthlyRevenue = await Order.aggregate([
-            { $match: { foodPartner: new mongoose.Types.ObjectId(foodPartnerId) } },
-            {
-                $group: {
-                    _id: {
-                        year: { $year: "$createdAt" },
-                        month: { $month: "$createdAt" }
-                    },
-                    revenue: { $sum: "$totalAmount" }
+        const recentOrders = await Order.findAll({
+            where: { foodPartnerId: foodPartnerId },
+            include: [
+                {
+                    model: User,
+                    as: 'user',
+                    attributes: ['name', 'email']
                 }
-            },
-            { $sort: { "_id.year": 1, "_id.month": 1 } },
-            { $limit: 12 }
-        ]);
+            ],
+            order: [['createdAt', 'DESC']],
+            limit: 5
+        });
+
+        // Get top performing food items (simplified)
+        const topFoods = await Food.findAll({
+            where: { foodPartnerId: foodPartnerId },
+            attributes: ['foodname', 'likes'],
+            order: [['likes', 'DESC']],
+            limit: 5
+        });
+
+        // Get monthly revenue for chart (simplified - last 12 months)
+        const monthlyRevenue = await Order.findAll({
+            where: { foodPartnerId: foodPartnerId },
+            attributes: [
+                [require('sequelize').fn('DATE_TRUNC', 'month', require('sequelize').col('createdAt')), 'month'],
+                [require('sequelize').fn('SUM', require('sequelize').col('totalAmount')), 'revenue']
+            ],
+            group: [require('sequelize').fn('DATE_TRUNC', 'month', require('sequelize').col('createdAt'))],
+            order: [[require('sequelize').fn('DATE_TRUNC', 'month', require('sequelize').col('createdAt')), 'ASC']],
+            limit: 12,
+            raw: true
+        });
 
         res.status(200).json({
             message: "Dashboard stats fetched successfully",
@@ -100,36 +107,49 @@ async function getAnalytics(req, res) {
         startDate.setDate(startDate.getDate() - parseInt(period));
 
         // Get orders in period
-        const ordersInPeriod = await Order.find({
-            foodPartner: foodPartnerId,
-            createdAt: { $gte: startDate }
+        const ordersInPeriod = await Order.findAll({
+            where: {
+                foodPartnerId: foodPartnerId,
+                createdAt: {
+                    [Op.gte]: startDate
+                }
+            }
         });
 
         // Get reviews in period
-        const reviewsInPeriod = await Review.find({
-            foodPartner: foodPartnerId,
-            createdAt: { $gte: startDate }
+        const reviewsInPeriod = await Review.findAll({
+            where: {
+                foodPartnerId: foodPartnerId,
+                createdAt: {
+                    [Op.gte]: startDate
+                }
+            }
         });
 
         // Calculate metrics
         const totalOrders = ordersInPeriod.length;
-        const totalRevenue = ordersInPeriod.reduce((sum, order) => sum + order.totalAmount, 0);
+        const totalRevenue = ordersInPeriod.reduce((sum, order) => sum + parseFloat(order.totalAmount), 0);
         const averageRating = reviewsInPeriod.length > 0
             ? reviewsInPeriod.reduce((sum, review) => sum + review.rating, 0) / reviewsInPeriod.length
             : 0;
 
-        // Get daily breakdown
-        const dailyStats = await Order.aggregate([
-            { $match: { foodPartner: new mongoose.Types.ObjectId(foodPartnerId), createdAt: { $gte: startDate } } },
-            {
-                $group: {
-                    _id: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt" } },
-                    orders: { $sum: 1 },
-                    revenue: { $sum: "$totalAmount" }
+        // Get daily breakdown (simplified)
+        const dailyStats = await Order.findAll({
+            where: {
+                foodPartnerId: foodPartnerId,
+                createdAt: {
+                    [Op.gte]: startDate
                 }
             },
-            { $sort: { _id: 1 } }
-        ]);
+            attributes: [
+                [require('sequelize').fn('DATE', require('sequelize').col('createdAt')), 'date'],
+                [require('sequelize').fn('COUNT', require('sequelize').col('id')), 'orders'],
+                [require('sequelize').fn('SUM', require('sequelize').col('totalAmount')), 'revenue']
+            ],
+            group: [require('sequelize').fn('DATE', require('sequelize').col('createdAt'))],
+            order: [[require('sequelize').fn('DATE', require('sequelize').col('createdAt')), 'ASC']],
+            raw: true
+        });
 
         res.status(200).json({
             message: "Analytics data fetched successfully",

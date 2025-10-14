@@ -1,68 +1,58 @@
-const mongoose = require('mongoose');
+const { DataTypes } = require('sequelize');
+const { sequelize } = require('../db/db');
 
-const foodPartherSchema = new mongoose.Schema({
+const FoodPartner = sequelize.define('FoodPartner', {
+    id: {
+        type: DataTypes.UUID,
+        defaultValue: DataTypes.UUIDV4,
+        primaryKey: true
+    },
     name: {
-        required: true,
-        type: String
+        type: DataTypes.STRING,
+        allowNull: false
     },
     contactName: {
-        type: String,
-        required: true,
+        type: DataTypes.STRING,
+        allowNull: false
     },
     phone: {
-        type: Number,
-        required: true,
+        type: DataTypes.STRING,
+        allowNull: false
     },
     address: {
-        type: String,
-        required: true,
+        type: DataTypes.TEXT,
+        allowNull: false
     },
     email: {
-        required: true,
-        type: String
+        type: DataTypes.STRING,
+        allowNull: false,
+        unique: true
     },
     password: {
-        type: String,
-    },
-    cart: {
-        type: Array,
+        type: DataTypes.STRING,
+        allowNull: true
     },
     partnerToken: {
-        type: String,
+        type: DataTypes.STRING,
         unique: true,
-        sparse: true
+        allowNull: true
     },
+    // Restaurant information as JSONB for flexibility
     restaurant: {
-        name: {
-            type: String,
-            default: ''
-        },
-        description: {
-            type: String,
-            default: ''
-        },
-        cuisine: {
-            type: String,
-            default: ''
-        },
-        location: {
-            type: String,
-            default: ''
-        },
-        image: {
-            type: String,
-            default: ''
-        },
-        isRegistered: {
-            type: Boolean,
-            default: false
-        },
-        registrationDate: {
-            type: Date
+        type: DataTypes.JSONB,
+        defaultValue: {
+            name: '',
+            description: '',
+            cuisine: '',
+            location: '',
+            image: '',
+            isRegistered: false,
+            registrationDate: null
         }
     }
 }, {
+    tableName: 'food_partners',
     timestamps: true
-})
+});
 
-module.exports = mongoose.model('FoodPartner', foodPartherSchema);
+module.exports = FoodPartner;

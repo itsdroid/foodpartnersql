@@ -1,65 +1,64 @@
-const mongoose = require('mongoose');
+const { DataTypes } = require('sequelize');
+const { sequelize } = require('../db/db');
 
-const orderItemSchema = new mongoose.Schema({
-    foodItem: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'Food',
-        required: true
+const Order = sequelize.define('Order', {
+    id: {
+        type: DataTypes.UUID,
+        defaultValue: DataTypes.UUIDV4,
+        primaryKey: true
     },
-    quantity: {
-        type: Number,
-        required: true,
-        default: 1
-    },
-    price: {
-        type: Number,
-        required: true
-    }
-});
-
-const orderSchema = new mongoose.Schema({
-    user: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'User',
-        required: true
-    },
-    foodPartner: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'FoodPartner',
-        required: true
-    },
-    items: [orderItemSchema],
     totalAmount: {
-        type: Number,
-        required: true
+        type: DataTypes.DECIMAL(10, 2),
+        allowNull: false
     },
     status: {
-        type: String,
-        enum: ['pending', 'confirmed', 'preparing', 'out_for_delivery', 'delivered', 'cancelled'],
-        default: 'pending'
+        type: DataTypes.ENUM('pending', 'confirmed', 'preparing', 'out_for_delivery', 'delivered', 'cancelled'),
+        defaultValue: 'pending'
     },
     deliveryAddress: {
-        type: String,
-        required: true
+        type: DataTypes.TEXT,
+        allowNull: false
     },
     paymentMethod: {
-        type: String,
-        enum: ['cash', 'card', 'online'],
-        default: 'cash'
+        type: DataTypes.ENUM('cash', 'card', 'online'),
+        defaultValue: 'cash'
     },
     paymentStatus: {
-        type: String,
-        enum: ['pending', 'paid', 'failed'],
-        default: 'pending'
+        type: DataTypes.ENUM('pending', 'paid', 'failed'),
+        defaultValue: 'pending'
     },
     notes: {
-        type: String
+        type: DataTypes.TEXT,
+        allowNull: true
+    },
+    // Order items as JSONB array for flexibility
+    items: {
+        type: DataTypes.JSONB,
+        defaultValue: []
+    },
+    // Foreign keys
+    userId: {
+        type: DataTypes.UUID,
+        allowNull: false,
+        references: {
+            model: 'users',
+            key: 'id'
+        }
+    },
+    foodPartnerId: {
+        type: DataTypes.UUID,
+        allowNull: false,
+        references: {
+            model: 'food_partners',
+            key: 'id'
+        }
     }
 }, {
+    tableName: 'orders',
     timestamps: true
 });
 
-module.exports = mongoose.model('Order', orderSchema);
+module.exports = Order;
 
 
 

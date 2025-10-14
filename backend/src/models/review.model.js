@@ -1,43 +1,72 @@
-const mongoose = require('mongoose');
+const { DataTypes } = require('sequelize');
+const { sequelize } = require('../db/db');
 
-const reviewSchema = new mongoose.Schema({
-    user: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'User',
-        required: true
-    },
-    foodItem: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'Food',
-        required: true
-    },
-    foodPartner: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'FoodPartner',
-        required: true
+const Review = sequelize.define('Review', {
+    id: {
+        type: DataTypes.UUID,
+        defaultValue: DataTypes.UUIDV4,
+        primaryKey: true
     },
     rating: {
-        type: Number,
-        required: true,
-        min: 1,
-        max: 5
+        type: DataTypes.INTEGER,
+        allowNull: false,
+        validate: {
+            min: 1,
+            max: 5
+        }
     },
     comment: {
-        type: String,
-        maxlength: 500
+        type: DataTypes.TEXT,
+        allowNull: true,
+        validate: {
+            len: [0, 500]
+        }
     },
-    order: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'Order'
+    // Foreign keys
+    userId: {
+        type: DataTypes.UUID,
+        allowNull: false,
+        references: {
+            model: 'users',
+            key: 'id'
+        }
+    },
+    foodItemId: {
+        type: DataTypes.UUID,
+        allowNull: false,
+        references: {
+            model: 'foods',
+            key: 'id'
+        }
+    },
+    foodPartnerId: {
+        type: DataTypes.UUID,
+        allowNull: false,
+        references: {
+            model: 'food_partners',
+            key: 'id'
+        }
+    },
+    orderId: {
+        type: DataTypes.UUID,
+        allowNull: true,
+        references: {
+            model: 'orders',
+            key: 'id'
+        }
     }
 }, {
-    timestamps: true
+    tableName: 'reviews',
+    timestamps: true,
+    indexes: [
+        {
+            unique: true,
+            fields: ['userId', 'foodItemId']
+        }
+    ]
 });
 
-// Ensure one review per user per food item
-reviewSchema.index({ user: 1, foodItem: 1 }, { unique: true });
-
-module.exports = mongoose.model('Review', reviewSchema);
+module.exports = Review;
 
 
 
